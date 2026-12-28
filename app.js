@@ -1,5 +1,5 @@
 import { createScene, LAYOUTS } from './model.js';
-import { loadModels } from './asset.js';
+import { loadModel, hasParts } from './asset.js';
 import { createGame } from './game.js';
 import { PRESETS, createMapper, key, click, wheel, shape, profileFor, NONE } from './mapping.js';
 import { createSonyPad, triggerEffect } from './hid.js';
@@ -27,7 +27,7 @@ let touches = [];
 let editing = null;
 let capturing = false;
 const map = createMapper();
-await loadModels();
+await loadModel(data.model === 'auto' ? 'ps' : data.model);
 // El grande se queda quieto para ver las pulsaciones; el pequeño sigue al giroscopio.
 const scene = createScene($('#view'), { onPick: openEditor, still: true });
 const mini = createScene($('#mini'));
@@ -165,8 +165,13 @@ const CREDITS = { ps: 'kawan52xd', xbox: 'CREATRBOI', switch: 'lucasmunillaclave
 
 function setKind(next) {
   kind = next;
-  scene.setKind(kind);
-  mini.setKind(kind);
+  const show = () => {
+    if (kind !== next) return; // se ha cambiado de mando mientras se descargaba
+    scene.setKind(next);
+    mini.setKind(next);
+  };
+  if (hasParts(next)) show();
+  else loadModel(next).then(show);
   $('#credit').textContent = `Modelo 3D: ${CREDITS[kind]} (Sketchfab), CC BY 4.0, adaptado`;
   renderList();
 }
@@ -396,10 +401,23 @@ function plot(canvas, x, y, deadzone, caption) {
   caption.textContent = `${x.toFixed(2)}, ${y.toFixed(2)}${sx || sy ? '' : ' · en reposo'}`;
 }
 
-function draw() {
+// Si el ordenador no llega a unos 35 fotogramas por segundo, se baja la calidad por pasos.
+let drawnAt = 0, slow = 0, count = 0;
+function measure(now, drawn) {
+  const gap = now - drawnAt;
+  drawnAt = drawn ? now : 0;
+  if (!drawn || gap > 250) return; // parado o en segundo plano: no cuenta
+  slow += gap;
+  if (++count < 40) return;
+  if (slow / count > 28) { scene.lowerQuality(); mini.lowerQuality(); }
+  slow = count = 0;
+}
+
+function draw(now) {
   if (game.running) return requestAnimationFrame(draw);
-  scene.render(state, demo ? [] : touches);
-  mini.render(state, demo ? [] : touches);
+  const big = scene.render(state, demo ? [] : touches);
+  const small = mini.render(state, demo ? [] : touches);
+  measure(now, big || small);
   for (const chip of document.querySelectorAll('#shoulders div')) {
     const i = Number(chip.dataset.i);
     const v = state.buttons[i]?.value || 0;

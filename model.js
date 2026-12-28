@@ -459,7 +459,7 @@ function buildPad(kind) {
 // still: vista fija (no se vuelca ni se balancea). gyro: sigue los sensores del mando.
 export function createScene(canvas, { onPick = () => {}, still = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.92;
 
@@ -590,6 +590,30 @@ export function createScene(canvas, { onPick = () => {}, still = false } = {}) {
   }
   const recenter = () => { orientation.identity(); drag.x = drag.y = 0; };
 
+  let quality = 0;
+  function lowerQuality() {
+    if (quality >= 3) return;
+    quality++;
+    if (quality === 1) renderer.setPixelRatio(Math.min(devicePixelRatio, 1));
+    if (quality === 2) { sun.castShadow = false; backdrop.visible = false; }
+    if (quality === 3) renderer.setPixelRatio(Math.min(devicePixelRatio, 0.7));
+  }
+
+  // Resumen de todo lo que se ve: si no cambia, no hace falta volver a dibujar.
+  let drawn = '';
+  function snapshot(state, touches) {
+    const short = (n) => (n || 0).toFixed(2);
+    return [
+      pad.root.id, quality, lightColor, canvas.width, canvas.height,
+      selected ? performance.now() : '',
+      state.buttons.map((b) => short(b?.value)), state.axes.map(short),
+      pad.kind === 'ps' ? touches.map((p) => p && [short(p.x), short(p.y)]) : '',
+      [...pad.glow.levels.values()].map(short),
+      motion.quaternion.toArray().map((n) => n.toFixed(3)), motion.position.z.toFixed(3),
+      view.rotation.x.toFixed(3), view.rotation.y.toFixed(3), view.scale.x.toFixed(3),
+    ].join();
+  }
+
   let previous = performance.now();
   function render(state, touches = []) {
     const dt = Math.min((performance.now() - previous) / 1000, 0.05);
@@ -689,9 +713,13 @@ export function createScene(canvas, { onPick = () => {}, still = false } = {}) {
     view.rotation.y += (drag.y - view.rotation.y) * ease;
     view.scale.setScalar(view.scale.x + (1 - view.scale.x) * ease);
 
+    const now = snapshot(state, touches);
+    if (now === drawn) return false;
+    drawn = now;
     renderer.render(scene, camera);
     bloom(scene, camera, pad, backdrop);
     if (still && pad.topView && [4, 5, 6, 7].some((i) => value(i) > 0.05)) renderTop(w, h);
+    return true;
   }
 
   // En Xbox y Switch los botones de arriba no se ven de frente. En vez de volcar el
@@ -724,7 +752,7 @@ export function createScene(canvas, { onPick = () => {}, still = false } = {}) {
     renderer.render(scene, camera);
     renderer.setClearColor('#000000', 0);
     bloom(scene, camera, pad, backdrop);
-    backdrop.visible = true;
+    backdrop.visible = quality < 2;
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, w, h);
     camera.position.copy(eye);
@@ -734,5 +762,5 @@ export function createScene(canvas, { onPick = () => {}, still = false } = {}) {
   }
 
   const setLight = (hex) => { lightColor = hex; paintLight(); };
-  return { setKind, render, addMotion, recenter, setLight, select: (id) => { selected = id; }, get hasMotion() { return hasMotion; } };
+  return { setKind, render, lowerQuality, addMotion, recenter, setLight, select: (id) => { selected = id; }, get hasMotion() { return hasMotion; } };
 }

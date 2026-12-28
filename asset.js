@@ -20,11 +20,12 @@ const GRAIN = { Material: 0.1, 'Material.001': 0.28, 'Material.004': 0.35 };
 
 const parts = {}; // kind -> piezas del modelo importado
 
-// Se cargan una vez y las dos vistas comparten la geometría.
-export const loadModels = () => Promise.all([['ps', 'dualsense'], ['xbox', 'xbox'], ['switch', 'switch']]
-  .map(([kind, file]) => loadModel(kind, `models/${file}.bin`)));
+// Cada modelo se descarga solo cuando hace falta, y las dos vistas comparten la geometría.
+const FILES = { ps: 'dualsense', xbox: 'xbox', switch: 'switch' };
+const loading = {};
+export const loadModel = (kind) => (loading[kind] ||= fetchModel(kind, `models/${FILES[kind]}.bin`));
 
-function loadModel(kind, url) {
+function fetchModel(kind, url) {
   return new Promise((resolve) => {
     const request = new XMLHttpRequest();
     request.open('GET', url);
