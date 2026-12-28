@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <title>Mandos</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="web.css">
+  <script type="importmap">
+    { "imports": {
+      "three": "./lib/three/build/three.module.js",
+      "three/addons/": "./vendor/",
+      "delaunator": "./lib/delaunator/index.js",
+      "robust-predicates": "./lib/robust-predicates/index.js"
+    } }
+  </script>
+</head>
+<body>
+  <header>
+    <h1>Mandos</h1>
+    <div id="status" class="pill"><i></i><span>Buscando mando…</span></div>
+    <div class="spacer"></div>
+    <button id="sony" title="Solo mandos de PlayStation, en Chrome o Edge">Giroscopio y luz</button>
+    <div class="field" title="Color de la barra de luz del mando">Luz <div id="swatches"></div><input type="color" id="light" aria-label="Otro color"></div>
+    <button id="play" class="primary">Juego de prueba</button>
+    <label class="field">Modelo
+      <select id="model">
+        <option value="auto">Automático</option>
+        <option value="ps">PlayStation</option>
+        <option value="xbox">Xbox</option>
+        <option value="switch">Switch Pro</option>
+      </select>
+    </label>
+    <label class="switch" title="Ctrl + Alt + M">
+      <input type="checkbox" id="active"><span></span>
+      <b>Controlar el PC</b>
+    </label>
+  </header>
+
+  <main>
+    <section id="stage">
+      <div id="big">
+        <canvas id="view"></canvas>
+        <div id="shoulders"><div data-i="6">L2</div><div data-i="4">L1</div><span></span><div data-i="5">R1</div><div data-i="7">R2</div></div>
+      </div>
+      <div id="small"><canvas id="mini"></canvas><p>Movimiento</p></div>
+      <div id="hint">Enciende el mando y pulsa un botón. </div>
+      <div id="credit">Modelo 3D: kawan52xd (Sketchfab), CC BY 4.0, adaptado</div>
+      <div id="stagebar">
+        <button id="recenter">Centrar</button>
+        <button id="demo">Demo</button>
+      </div>
+    </section>
+
+    <aside>
+      <div class="card">
+        <label class="field grow">Perfil <select id="profile"></select></label>
+        <button id="new">Nuevo</button>
+        <button id="delete">Borrar</button>
+      </div>
+
+      <div class="card column" id="appCard">
+        <label class="field grow">Activar solo en <select id="appLink"></select></label>
+        <p class="muted" id="appNote"></p>
+      </div>
+
+      <p class="muted" id="webNote">Versión web: prueba tu mando. Para usarlo como teclado y ratón, descarga la app para Windows.</p>
+
+      <nav>
+        <button data-tab="map" class="on">Botones</button>
+        <button data-tab="sticks">Sticks</button>
+        <button data-tab="test">Pruebas</button>
+      </nav>
+
+      <div class="tab" id="tab-map">
+        <p class="muted">Haz clic en un botón del mando 3D o de la lista y elige qué hace.</p>
+        <div id="list"></div>
+      </div>
+
+      <div class="tab" id="tab-sticks" hidden>
+        <div id="stickcfg"></div>
+        <div class="card column">
+          <label>Punto de activación de gatillos <output></output>
+            <input type="range" id="trigger" min="0.05" max="0.95" step="0.05"></label>
+        </div>
+      </div>
+
+      <div class="tab" id="tab-test" hidden>
+        <div class="plots">
+          <figure><canvas id="plotL" width="180" height="180"></canvas><figcaption id="readL"></figcaption></figure>
+          <figure><canvas id="plotR" width="180" height="180"></canvas><figcaption id="readR"></figcaption></figure>
+        </div>
+        <p class="muted">Suelta los sticks: si el punto no vuelve al círculo interior (zona muerta), tienen drift.</p>
+        <div class="meter"><span id="nameLT">L2</span><div><i id="barLT"></i></div><output id="valLT"></output></div>
+        <div class="meter"><span id="nameRT">R2</span><div><i id="barRT"></i></div><output id="valRT"></output></div>
+        <div class="card">
+          <button data-rumble="weak">Vibración suave</button>
+          <button data-rumble="strong">Vibración fuerte</button>
+        </div>
+        <fieldset id="adaptive">
+          <legend>Gatillos adaptativos</legend>
+          <p class="muted" id="adaptiveNote"></p>
+          <label>Gatillo<select id="side"><option value="both">L2 y R2</option><option value="left">Solo L2</option><option value="right">Solo R2</option></select></label>
+          <label>Fuerza <output></output><input type="range" id="force" min="1" max="8" step="1" value="6"></label>
+          <div class="effects">
+            <button data-effect="off" class="on">Sin efecto</button>
+            <button data-effect="resistance">Resistencia</button>
+            <button data-effect="wall">Tope a mitad</button>
+            <button data-effect="weapon">Disparo</button>
+            <button data-effect="machine">Metralleta</button>
+          </div>
+        </fieldset>
+      </div>
+    </aside>
+  </main>
+
+  <div id="game" hidden>
+    <canvas></canvas>
+    <aside>
+      <h2>Revisión del mando</h2>
+      <ul id="checks"></ul>
+      <table class="controls">
+        <tr><td>Sticks</td><td>Moverte y apuntar</td></tr>
+        <tr><td>R2 / L2</td><td>Disparar / escudo</td></tr>
+        <tr><td>L1 / R1</td><td>Cambiar de arma</td></tr>
+        <tr><td>□ y cruceta</td><td>Recargar: ve al círculo y pulsa la flecha</td></tr>
+        <tr><td>✕</td><td>Esquivar</td></tr>
+        <tr><td>○</td><td>Bomba</td></tr>
+        <tr><td>△</td><td>Botiquín</td></tr>
+        <tr><td>L3 / R3</td><td>Correr / autoapuntar (mantener)</td></tr>
+        <tr><td>← → y ✕</td><td>Elegir mejora al subir de nivel</td></tr>
+        <tr><td>Luz del mando</td><td>Cambia con tu vida</td></tr>
+        <tr><td>Options</td><td>Pausa (mantener: salir)</td></tr>
+        <tr><td>Create</td><td>Ocultar este panel</td></tr>
+        <tr><td>Panel táctil</td><td>Sonido sí / no</td></tr>
+      </table>
+      <div class="card"><button id="restart">Repetir</button><button id="exit">Salir (Esc)</button></div>
+    </aside>
+  </div>
+
+  <dialog id="editor">
+    <h2></h2>
+    <button data-act="capture" class="primary">Asignar una tecla…</button>
+    <div class="grid">
+      <button data-act="mouse:left">Clic izquierdo</button>
+      <button data-act="mouse:right">Clic derecho</button>
+      <button data-act="mouse:middle">Clic central</button>
+      <button data-act="wheel:1">Rueda arriba</button>
+      <button data-act="wheel:-1">Rueda abajo</button>
+      <button data-act="none">Sin asignar</button>
+      <button data-act="key:Escape">Tecla Esc</button>
+      <button data-act="key:MetaLeft">Tecla Windows</button>
+      <button data-act="close">Cancelar</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+  <script type="module" src="web.js"></script>
+</body>
+</html>
