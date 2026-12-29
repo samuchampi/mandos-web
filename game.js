@@ -1,5 +1,5 @@
 // Juego de prueba: dibujo, sonido y mando. Las reglas están en arena.js.
-import { createChecks, updateChecks, driftVerdict, restLeft } from './checks.js';
+import { createChecks, updateChecks, driftVerdict, restLeft, restartRest, readStick, isBroken } from './checks.js';
 import { triggerEffect } from './hid.js';
 import { drawEnemy } from './enemies.js';
 import {
@@ -7,7 +7,6 @@ import {
   WEAPONS, UPGRADES, RELOAD_RADIUS, PLAYER_RADIUS, DASH_COOLDOWN,
 } from './arena.js';
 
-const DEADZONE = 0.07;
 const STORE = 'mandos.records';
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -122,17 +121,18 @@ export function createGame({ root, getState, getGyro, getNames, setTriggers, rum
   }
 
   function play(state, pressed, dt) {
-    const stick = (a) => {
-      const x = state.axes[a] || 0, y = state.axes[a + 1] || 0;
-      const m = Math.hypot(x, y);
-      if (m <= DEADZONE) return [0, 0];
-      const scale = Math.min(1, (m - DEADZONE) / (1 - DEADZONE)) / m;
-      return [x * scale, y * scale];
+    const stick = (i) => readStick(checks, i, state.axes[i * 2] || 0, state.axes[i * 2 + 1] || 0);
+    const held = (i) => !!state.buttons[i]?.pressed;
+    // Con un stick inservible se juega igual: cruceta para moverse y puntería automática.
+    const cross = () => {
+      const x = held(15) - held(14), y = held(13) - held(12);
+      const m = Math.hypot(x, y) || 1;
+      return [x / m, y / m];
     };
     const r2 = state.buttons[7]?.value || 0;
     step(arena, {
-      move: stick(0), aim: stick(2), l2: state.buttons[6]?.value || 0, r2, previousR2, pressed,
-      held: (i) => !!state.buttons[i]?.pressed,
+      move: isBroken(checks, 0) ? cross() : stick(0), aim: stick(1), l2: state.buttons[6]?.value || 0, r2, previousR2, pressed,
+      held: (i) => (i === 11 && isBroken(checks, 1)) || held(i),
     }, dt);
     react(arena.events);
     if (arena.dash.time > 0) trail.push({ x: arena.player.x, y: arena.player.y, life: 0.25 });
@@ -389,7 +389,8 @@ export function createGame({ root, getState, getGyro, getNames, setTriggers, rum
     const drift = ['Stick izquierdo', 'Stick derecho'].map((title, i) => {
       if (!checks.rest.done) return row(false, `Drift ${title.toLowerCase()}`, 'midiendo…');
       const max = checks.rest.max[i];
-      return row(driftVerdict(max) === 'bien', `Drift ${title.toLowerCase()}`, `${driftVerdict(max)} (${percent(max)})`);
+      const fix = isBroken(checks, i) ? (i ? ': puntería automática' : ': muévete con la cruceta') : driftVerdict(max) === 'bien' ? '' : ': compensado en el juego';
+      return row(driftVerdict(max) === 'bien', `Drift ${title.toLowerCase()}`, `${driftVerdict(max)} (${percent(max)})${fix}`);
     });
     const missing = names.map((n, i) => [n, i]).filter(([, i]) => !checks.buttons.has(i)).map(([n]) => n);
     list.innerHTML = [
@@ -408,7 +409,12 @@ export function createGame({ root, getState, getGyro, getNames, setTriggers, rum
     last = now;
     const state = getState();
     const pressed = new Set(state.buttons.flatMap((b, i) => (b.pressed && !previous[i] ? [i] : [])));
+    const measuring = !checks.rest.done;
     updateChecks(checks, state, getGyro(), dt);
+    if (measuring && checks.rest.done) {
+      const bad = [0, 1].filter((i) => isBroken(checks, i));
+      if (bad.length) banner = { text: [bad.includes(0) && 'Muévete con la cruceta', bad.includes(1) && 'Puntería automática'].filter(Boolean).join(' · '), life: 4 };
+    }
 
     // Options: toque = pausa; mantenido = salir.
     if (state.buttons[9]?.pressed) {
@@ -455,6 +461,7 @@ export function createGame({ root, getState, getGyro, getNames, setTriggers, rum
     root.hidden = false;
     side.hidden = false;
     running = true;
+    restartRest(checks); // el centro de los sticks puede haber cambiado
     reset();
     last = performance.now();
     frame = requestAnimationFrame(loop);

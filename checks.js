@@ -1,10 +1,31 @@
 // Lógica de la revisión del mando (sin nada de pantalla, para poder probarla).
 
 const REST_SECONDS = 3;
+const MAX_WAIT = 10;      // un stick que no para de temblar no puede bloquear la partida
+const BROKEN = 0.5;       // descentrado a partir del cual el stick ya no se puede compensar
+
+const createRest = () => ({ time: 0, total: 0, ref: null, max: [0, 0], noise: [0, 0], center: [[0, 0], [0, 0]], done: false });
+export const restartRest = (checks) => { checks.rest = createRest(); };
+export const isBroken = (checks, i) => Math.hypot(...checks.rest.center[i]) > BROKEN;
+
+// Dirección de un stick descontando dónde se queda en reposo.
+export function readStick(checks, i, x, y) {
+  if (isBroken(checks, i)) return [0, 0];
+  const [dx, dy] = [x, y].map((v, a) => {
+    const c = checks.rest.center[i][a];
+    const d = v - c;
+    return Math.max(-1, Math.min(1, d / (d > 0 ? 1 - c : 1 + c)));
+  });
+  const dead = Math.min(0.3, 0.07 + checks.rest.noise[i]);
+  const m = Math.hypot(dx, dy);
+  if (m <= dead) return [0, 0];
+  const scale = Math.min(1, (m - dead) / (1 - dead)) / m;
+  return [dx * scale, dy * scale];
+}
 
 export function createChecks() {
   return {
-    rest: { time: 0, max: [0, 0], done: false },
+    rest: createRest(),
     buttons: new Set(),
     sectors: [new Set(), new Set()],
     triggers: [0, 0],
@@ -21,15 +42,25 @@ export function updateChecks(checks, state, gyro, dt) {
   const sticks = [0, 2].map((a) => [state.axes[a] || 0, state.axes[a + 1] || 0]);
   const rest = checks.rest;
   if (!rest.done) {
-    const magnitudes = sticks.map(([x, y]) => Math.hypot(x, y));
-    // Un empujón grande no es drift: alguien está tocando, así que se empieza de nuevo.
-    if (magnitudes.some((m) => m > 0.4) || state.buttons.some((b) => b.pressed)) {
+    rest.total += dt;
+    // Lo que importa es que no se mueva, no que esté en el centro: con drift nunca lo está.
+    const moved = !rest.ref || sticks.some(([x, y], i) => Math.hypot(x - rest.ref[i][0], y - rest.ref[i][1]) > 0.2);
+    const touched = state.buttons.some((button) => button.pressed);
+    if (touched || (moved && rest.total < MAX_WAIT)) {
+      rest.ref = sticks;
       rest.time = 0;
       rest.max = [0, 0];
-    } else {
-      rest.time += dt;
-      rest.max = rest.max.map((m, i) => Math.max(m, magnitudes[i]));
-      rest.done = rest.time >= REST_SECONDS;
+      rest.noise = [0, 0];
+      return checks;
+    }
+    rest.time += dt;
+    sticks.forEach(([x, y], i) => {
+      rest.max[i] = Math.max(rest.max[i], Math.hypot(x, y));
+      rest.noise[i] = Math.max(rest.noise[i], Math.hypot(x - rest.ref[i][0], y - rest.ref[i][1]));
+    });
+    if (rest.time >= REST_SECONDS || rest.total >= MAX_WAIT) {
+      rest.center = rest.ref;
+      rest.done = true;
     }
     return checks;
   }
